@@ -1,28 +1,71 @@
 # purrview.nvim
 
-A minimap for Neovim. It draws the code's shape in syntax colours, along with
-git hunks, diagnostics, search matches, the visual selection, the viewport
-and the cursor row. How it draws depends on what the terminal supports:
+A minimap for Neovim. A strip on the right edge of the window shows the
+code's shape in syntax colours, plus git hunks, diagnostics, search matches,
+the visual selection, the visible range and the cursor row.
 
-| tier      | when                                               | looks like                         |
-|-----------|----------------------------------------------------|------------------------------------|
-| `kitty`   | Kitty graphics protocol (Ghostty, Kitty, other libghostty terminals, tmux with passthrough) | a pixel image |
-| `braille` | truecolor, no Kitty graphics                       | 2×4 dots per cell                   |
-| `blocks`  | no truecolor                                       | coloured rails and rows, no code shape |
+<p align="center">
+  <img src="docs/images/kitty-window.png" alt="purrview's Kitty-graphics minimap beside Lua code in Ghostty" width="900">
+</p>
 
-The default `renderer = "auto"` starts on a cell tier and probes the terminal.
-If the terminal answers, the minimap switches to the image. If the terminal
-later rejects an image, it falls back again.
+## Renderer tiers
 
-Hunks and diagnostics appear on separate **rails**: hunks on the left edge,
-diagnostics on the right. The code shape is drawn dimmer than the rails and
-never covers them, so marks stay visible on dense code.
+How the strip is drawn depends on what the terminal supports:
+
+<table>
+  <tr>
+    <th align="center"><code>kitty</code></th>
+    <th align="center"><code>braille</code></th>
+    <th align="center"><code>blocks</code></th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/tier-kitty.png" alt="kitty tier" width="200"></td>
+    <td align="center"><img src="docs/images/tier-braille.png" alt="braille tier" width="200"></td>
+    <td align="center"><img src="docs/images/tier-blocks.png" alt="blocks tier" width="200"></td>
+  </tr>
+  <tr>
+    <td>A pixel image. Needs the Kitty graphics protocol with Unicode placeholders: Ghostty, Kitty and other libghostty-based terminals, or tmux with <code>allow-passthrough</code> inside one of them.</td>
+    <td>2×4 braille dots per cell, coloured by syntax. Needs <code>termguicolors</code>.</td>
+    <td>Coloured rails and row tints, no code shape. Works without <code>termguicolors</code>.</td>
+  </tr>
+</table>
+
+With the default `renderer = "auto"`, the strip starts on braille (or blocks
+when `termguicolors` is off) and probes the terminal for Kitty graphics. If
+the terminal answers, it switches to the image. If the terminal later rejects
+an image, it falls back to braille. `:checkhealth purrview` shows the tier in
+use and why.
+
+To force a tier, set `renderer = "kitty" | "braille" | "blocks"`, or override
+it per session with `vim.g.purrview_renderer` or `$PURRVIEW_RENDERER`.
+
+## What the strip shows
+
+- **Hunks** on a rail along the left edge: added, changed and deleted lines in
+  the hunk colours. Changed lines also stand out across the strip: tinted in
+  kitty and blocks, with their braille dots in the hunk colour. The hunk under
+  the cursor is outlined (kitty) or drawn as a full block (braille, blocks).
+- **Diagnostics** on a rail along the right edge, the most severe per line
+  first (warnings and errors by default).
+- **The code shape**, dimmed so the rails stay the brightest marks.
+- **The visible range** as a lighter band, and the **cursor row** as a
+  brighter one.
+- **Search matches** while `'hlsearch'` is on, and the **visual selection**.
+
+Mark colours come from your colourscheme (the gitsigns or mini.diff sign
+colours if those are defined, else the built-in `Added`/`Changed`/`Removed`
+groups and `Diagnostic*`). Any colour that would be hard to see against the
+strip is lightened (dark themes) or darkened (light themes) until it reaches
+`emphasis.min_contrast`.
+
+The strip floats over the window's rightmost text columns: 12 cells wide for
+kitty, 10 for braille, 2 for blocks (`width` option). Windows narrower than
+60 columns get no strip (`editor.min_window_width`).
 
 ## Requirements
 
 - Neovim **0.12+**
-- For the image tier: a terminal with Kitty graphics and Unicode placeholders,
-  plus `termguicolors`
+- `termguicolors` for the kitty and braille tiers
 
 ## Install
 
@@ -35,57 +78,65 @@ never covers them, so marks stay visible on dense code.
 
 ## Usage
 
-- `:Purrview` toggles the minimap on the current window.
-- `:Purrview open|close|refresh|info` do what they say.
-- `:checkhealth purrview` reports which tier is in use and why.
-- With the mouse, click or drag on the strip to jump, or scroll over it.
+- `:Purrview` toggles the minimap on the current window. `:Purrview open`,
+  `close` and `refresh` do what they say. `:Purrview info` prints the tier in
+  use and paint counters.
+- Click or drag on the strip to jump there; scroll the mouse wheel over it to
+  scroll the window.
+- `editor = { auto = true }` opens a minimap on every eligible window.
 
 ```lua
 require("purrview").setup({
-  editor = { auto = true },                 -- a minimap on every eligible window
-  git = { source = "auto" },                -- gitsigns → mini.diff → builtin index diff
-  emphasis = { code_alpha = 0.5 },          -- lower: marks pop more
-  integrations = { diffbandit = { enabled = true } },  -- false: skip diff tabs
+  editor = { auto = true },                -- a minimap on every eligible window
+  git = { source = "auto" },               -- gitsigns → mini.diff → builtin index diff
+  diagnostics = { min_severity = "warn" }, -- "error" | "warn" | "info" | "hint"
+  emphasis = { code_alpha = 0.5 },         -- lower: dimmer code, marks pop more
+  integrations = { diffbandit = { enabled = true } }, -- false: skip diff tabs
 })
 ```
 
-The full option list is in [`:help purrview-config`](doc/purrview.txt).
+Every option, with defaults, is in [`:help purrview-config`](doc/purrview.txt).
 
 ## Integrations
 
-- **gitsigns.nvim / mini.diff:** when either plugin is attached to a buffer,
-  purrview uses its hunks. Otherwise purrview diffs the buffer against the
-  git index itself, asynchronously.
-- **diffbandit.nvim:** diff panes get a minimap fed by the diff session's own
-  hunks (set `integrations.diffbandit.enabled = false` to skip them). Hosts that manage their own layout can call
-  `require("purrview").attach{ target, placement, source }` with
+- **gitsigns.nvim / mini.diff:** when either is attached to the buffer,
+  purrview shows its hunks and repaints on its updates. Without them, purrview
+  diffs the buffer against the git index itself, in the background.
+  `git.source` picks one explicitly, or `false` turns hunks off.
+- **diffbandit.nvim:** diff panes get a minimap of the diff session's own
+  hunks. Set `integrations.diffbandit.enabled = false` to leave diff tabs
+  alone. Plugins that manage their own windows can place a strip themselves
+  with `require("purrview").attach{ target, placement, source }` and
   `placement.managed(...)`.
 
 ## Development
 
 ```sh
-make deps              # mini.test into deps/
-make test              # unit + functional specs (child Neovim per case)
-make test-integration  # real terminal scenarios through herdr
-make test-visual       # Ghostty screenshots vs goldens (macOS, local)
+make deps              # mini.nvim (for mini.test) into deps/
+make test              # unit + functional specs
+make test-integration  # real-terminal scenarios through herdr (needs herdr, tmux)
+make test-visual       # Ghostty screenshots vs references (macOS only)
 make lint              # stylua + selene
 ```
 
-The tests come in three layers:
+The tests come in four layers:
 
-- **`tests/unit`**: pure modules (raster layout and z-order, braille and block
-  grids, projection, protocol encoding, hunk normalisation, contrast).
-- **`tests/functional`**: a child Neovim per case. Covers the editor
-  lifecycle, the Kitty transport through a capture sink, the
-  probe/fallback/rejection paths, search and selection in every tier, the
-  git index source and real mini.diff in temp repos, the diffbandit
-  integration, and reference screenshots of the cell tiers.
+- **`tests/unit`**: pure modules: raster layout and paint order, braille and
+  block grids, line/row projection, Kitty protocol encoding, hunk parsing,
+  colour contrast.
+- **`tests/functional`**: a fresh child Neovim per case: window lifecycle,
+  mouse, the Kitty transport (through a capture sink), probe/fallback/rejection,
+  search and selection in every tier, the git index source and real mini.diff
+  in temp repos, the diffbandit integration, and reference screenshots of the
+  braille and blocks tiers.
 - **`tests/integration/herdr`**: each scenario runs Neovim in a pane of an
-  isolated, headless [herdr](https://herdr.dev) session. herdr is a real
-  terminal emulator that answers the Kitty graphics probe. The screen is read
-  back as ANSI and checked: placeholder cells carry the image id, braille and
-  rail cells use the right colours, and the scenarios include tmux with and
-  without passthrough and live git edits.
-
-The Kitty transport (probe, tmux passthrough, image ids) and the original
-minimap come from [diffbandit.nvim](https://github.com/CoreyKaylor/diffbandit.nvim).
+  isolated, headless [herdr](https://herdr.dev) session, a real terminal
+  emulator that answers the Kitty graphics probe. The screen is read back and
+  checked: image placeholder cells carry purrview's image id, rail cells have
+  the right colours. Scenarios cover each tier, scrolling, tmux with and
+  without passthrough, and live git edits.
+- **`tests/visual/ghostty`**: each scene runs in a real Ghostty window, is
+  screenshotted, and compared with a reference image, both whole-window and
+  for the strip alone. Needs Screen Recording permission for your terminal;
+  `UPDATE=1` rewrites the references. The images in this README come from
+  these scenes.
