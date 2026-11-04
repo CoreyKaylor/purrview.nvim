@@ -192,7 +192,7 @@ T["screenshot: braille with search and selection"] = function()
   search("needle")
   child.type_keys("120G", "V", "40j")
   child.lua(MM .. ":render()")
-  MiniTest.expect.reference_screenshot(child.get_screenshot())
+  MiniTest.expect.reference_screenshot(H.strip_screenshot(child))
 end
 
 return T

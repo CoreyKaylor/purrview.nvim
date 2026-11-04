@@ -30,12 +30,12 @@ end
 
 T["braille"] = function()
   scene("braille")
-  MiniTest.expect.reference_screenshot(child.get_screenshot())
+  MiniTest.expect.reference_screenshot(H.strip_screenshot(child))
 end
 
 T["blocks"] = function()
   scene("blocks")
-  MiniTest.expect.reference_screenshot(child.get_screenshot())
+  MiniTest.expect.reference_screenshot(H.strip_screenshot(child))
 end
 
 return T
