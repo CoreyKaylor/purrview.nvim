@@ -1,0 +1,5 @@
+/deps/
+/tests/.out/
+/tests/visual/.out/
+*.rgba
+.DS_Store

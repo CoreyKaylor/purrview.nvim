@@ -1,0 +1,3 @@
+# Test fixtures are data: their exact text and line numbers are what the
+# visual goldens and herdr scenarios depend on.
+tests/fixtures/

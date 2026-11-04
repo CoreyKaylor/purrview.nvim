@@ -1,0 +1,140 @@
+*purrview.txt*  A minimap drawn with Kitty graphics, braille or blocks
+
+==============================================================================
+CONTENTS                                                    *purrview-contents*
+
+  1. Introduction ............................ |purrview-intro|
+  2. Usage ................................... |purrview-usage|
+  3. Renderer tiers .......................... |purrview-tiers|
+  4. Configuration ........................... |purrview-config|
+  5. Sources ................................. |purrview-sources|
+  6. diffbandit.nvim ......................... |purrview-diffbandit|
+  7. Highlights .............................. |purrview-highlights|
+  8. API ..................................... |purrview-api|
+
+==============================================================================
+1. INTRODUCTION                                                *purrview-intro*
+
+purrview draws a minimap on the right edge of a window: the code's shape in
+syntax colours, git hunks, diagnostics, search matches, the visual selection,
+the viewport and the cursor row. On terminals with the Kitty graphics
+protocol (Ghostty, Kitty, other libghostty terminals, tmux with passthrough)
+it is a pixel image; elsewhere it falls back to braille dots, then to block
+cells.
+
+Requires Neovim 0.12+.
+
+==============================================================================
+2. USAGE                                                       *purrview-usage*
+
+                                                                    *:Purrview*
+:Purrview [toggle|open|close|refresh|info]
+        Toggle (default), open or close the minimap of the current window.
+        `refresh` re-derives colours and re-sends images; `info` prints the
+        tier in use, why, and paint/transmit counters.
+
+Mouse: click or drag on the strip to jump, scroll the wheel over it to
+scroll the window.
+
+`setup()` is optional; call it to change options: >lua
+    require("purrview").setup({ editor = { auto = true } })
+<
+==============================================================================
+3. RENDERER TIERS                                              *purrview-tiers*
+
+  kitty    One image per strip, placed with Unicode placeholders. Scrolling
+           and cursor moves never re-send it.
+  braille  2x4 dots per cell; dots on hunk lines take the hunk colour.
+  blocks   No code shape; rails and row tints only. Works without
+           'termguicolors'.
+
+`renderer = "auto"` starts on braille (blocks without 'termguicolors'),
+probes the terminal for Kitty graphics and switches to the image when it
+answers. A terminal error for one of purrview's images drops back to the
+cell tier. Override per session with `vim.g.purrview_renderer` or
+`$PURRVIEW_RENDERER`. See |:checkhealth| purrview for the decision.
+
+==============================================================================
+4. CONFIGURATION                                              *purrview-config*
+
+Defaults: >lua
+    {
+      renderer = "auto",            -- "auto" | "kitty" | "braille" | "blocks"
+      width = { kitty = 12, braille = 10, blocks = 2 },
+      code_shape = true,
+      min_reduction = nil,          -- source lines per row at least
+      viewport = true, cursor = true, search = true, selection = true,
+      mouse = true,
+      debounce_ms = 32, code_debounce_ms = 400,
+      emphasis = {
+        hunk_tint = 0.28,           -- hunk colour behind code on hunk lines
+        diag_tint = 0.22,           -- severity colour across diagnostic lines
+        code_alpha = 0.55,          -- lower makes marks pop more
+        search_alpha = 0.45,
+        rail_px = nil, diag_px = nil,  -- rail widths (px): half a cell
+        min_mark_px = nil,
+        min_contrast = 3.0,         -- WCAG ratio of marks vs. the strip
+      },
+      git = { source = "auto", debounce_ms = 300 },
+      diagnostics = { enabled = true, min_severity = "warn" },
+      editor = {
+        enabled = true, auto = false, min_window_width = 60,
+        exclude_filetypes = { "help", "qf", "netrw", "gitcommit", "gitrebase" },
+        exclude_buftypes = { "nofile", "nowrite", "prompt", "terminal",
+                             "quickfix", "help" },
+        zindex = 20,
+      },
+      integrations = { diffbandit = { enabled = true } },
+      kitty = {
+        cell_px = nil,              -- { w, h } when the terminal misreports
+        image_colorspace = "auto",  -- "srgb" | "display-p3"
+        passthrough = "auto",       -- "tmux" | "none"
+        probe_timeout_ms = 300, compress = true,
+      },
+      highlights = {},              -- { PurrviewAdd = { fg = "#..." }, ... }
+    }
+<
+==============================================================================
+5. SOURCES                                                   *purrview-sources*
+
+Hunks come from `git.source`:
+  "auto"       gitsigns.nvim when attached to the buffer, else mini.diff,
+               else purrview's own diff against the git index
+  "gitsigns" | "mini_diff" | "index"
+  false        no hunks
+
+Diagnostics come from |vim.diagnostic|, filtered by `min_severity`.
+
+==============================================================================
+6. DIFFBANDIT.NVIM                                        *purrview-diffbandit*
+
+Diff panes of a diffbandit session get a minimap showing the session's own
+hunks (instead of git's). Disable with: >lua
+    require("purrview").setup({ integrations = { diffbandit = { enabled = false } } })
+<
+Other diffbandit tabs (commit and merge panels) are left alone.
+
+==============================================================================
+7. HIGHLIGHTS                                             *purrview-highlights*
+
+Derived from the colorscheme on |ColorScheme|; override with
+`highlights = {}` in setup.
+
+  PurrviewNormal       strip background
+  PurrviewViewport     viewport band
+  PurrviewCursorRow    cursor row
+  PurrviewSelection    visual selection
+  PurrviewSearch       search marks (blocks)   PurrviewSearchRow  (braille)
+  PurrviewAdd PurrviewChange PurrviewDelete    hunk rail / dots
+  PurrviewAddRow PurrviewChangeRow PurrviewDeleteRow   hunk row tint
+  PurrviewDiagError PurrviewDiagWarn PurrviewDiagInfo PurrviewDiagHint
+
+==============================================================================
+8. API                                                           *purrview-api*
+
+require("purrview").open(win) / close(win) / toggle(win) / refresh()
+require("purrview").info(win)     snapshot of a minimap (or all of them)
+require("purrview").attach(spec)  a minimap with your own placement and
+                                  source; see lua/purrview/minimap.lua.
+
+ vim:tw=78:ts=8:ft=help:norl:
