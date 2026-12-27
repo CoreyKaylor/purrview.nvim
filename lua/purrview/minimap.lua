@@ -22,12 +22,15 @@ local projection = require("purrview.model.projection")
 local raster = require("purrview.render.raster")
 local render = require("purrview.render")
 local schedule = require("purrview.util.schedule")
+local smooth_scroll = require("purrview.util.smooth_scroll")
 local syntax = require("purrview.model.syntax")
 
 local Minimap = {}
 Minimap.__index = Minimap
 
 local next_id = 0
+local live_minimaps = setmetatable({}, { __mode = "k" })
+local global_compact = false
 
 -- One namespace for every strip: each minimap paints only its own buffer.
 local NS = vim.api.nvim_create_namespace("PurrviewMinimap")
@@ -63,11 +66,13 @@ function Minimap.new(spec)
     on_target_closed = spec.on_target_closed,
     on_keyboard_enter = spec.on_keyboard_enter,
     width_fn = spec.width,
+    compact = spec.compact,
     ns = NS,
     code_generation = 0,
     cell_memo = {},
     paints = 0,
   }, Minimap)
+  live_minimaps[mm] = true
   -- Its own Kitty host: resolves "kitty" | "cells" now, follows a later
   -- probe answer or a terminal rejection, and re-sends on theme changes.
   kitty.attach(mm, {
@@ -100,12 +105,41 @@ function Minimap:tier()
   return render.tier(self)
 end
 
+--- Whether this minimap is currently in compact (tight scrollbar) mode.
+function Minimap:is_compact()
+  if self.compact ~= nil then
+    return self.compact == true
+  end
+  return global_compact
+end
+
+--- Read global compact mode.
+function Minimap.is_global_compact()
+  return global_compact
+end
+
+--- Set global compact mode and re-render every live minimap.
+function Minimap.set_global_compact(enabled)
+  local next_state = enabled == true
+  if global_compact == next_state then
+    return global_compact
+  end
+  global_compact = next_state
+  for mm in pairs(live_minimaps) do
+    if not mm.disposed and mm.compact == nil then
+      mm:render()
+    end
+  end
+  return global_compact
+end
+
 function Minimap:width(tier)
   tier = tier or self:tier()
+  local compact = self:is_compact()
   if self.width_fn then
-    return self.width_fn(self, tier)
+    return self.width_fn(self, tier, compact)
   end
-  return config_mod.width(self.config, tier)
+  return config_mod.width(self.config, tier, compact)
 end
 
 --- Theme refresh / retransmission: re-send the image, rebuild colours.
@@ -119,6 +153,9 @@ end
 -- --- state -----------------------------------------------------------------
 
 local function code_shape_on(self, tier)
+  if self:is_compact() then
+    return false
+  end
   return self.config.code_shape ~= false and tier ~= "blocks"
 end
 
@@ -467,9 +504,11 @@ function Minimap:jump_to_row(row)
     return
   end
   local line = projection.line_for_row(row, s.line_count, s.map_lines, s.height)
-  pcall(vim.api.nvim_win_set_cursor, s.win, { line, 0 })
-  pcall(vim.api.nvim_win_call, s.win, function()
-    vim.cmd("normal! zz")
+  smooth_scroll.guard_win(s.win, function()
+    pcall(vim.api.nvim_win_set_cursor, s.win, { line, 0 })
+    pcall(vim.api.nvim_win_call, s.win, function()
+      vim.cmd("normal! zvzz")
+    end)
   end)
   self:render()
 end
@@ -481,8 +520,10 @@ function Minimap:scroll(count)
     return
   end
   local key = count > 0 and "\5" or "\25"
-  pcall(vim.api.nvim_win_call, win, function()
-    vim.cmd("normal! " .. math.abs(count) .. key)
+  smooth_scroll.guard_win(win, function()
+    pcall(vim.api.nvim_win_call, win, function()
+      vim.cmd("normal! " .. math.abs(count) .. key)
+    end)
   end)
 end
 
@@ -595,6 +636,7 @@ function Minimap:close()
     return
   end
   self.disposed = true
+  live_minimaps[self] = nil
   schedule.cancel_schedule_once(self, "render_scheduled")
   schedule.cancel_schedule_once(self, "code_rebuild_scheduled")
   if self.augroup then
@@ -618,6 +660,7 @@ function Minimap:info()
     reason = why,
     painted_tier = self.painted_tier,
     image_mode = self.image_mode,
+    compact = self:is_compact(),
     width = self:width(tier),
     paints = self.paints,
     transmits = st and st.transmits or 0,

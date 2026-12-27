@@ -9,9 +9,22 @@ M.defaults = {
   renderer = "auto",
   -- Strip width in cells, per tier.
   width = { kitty = 12, braille = 10, blocks = 2 },
+  -- Start collapsed to a tighter scrollbar (toggleable via :Purrview compact
+  -- or keymaps.compact).
+  compact = false,
+  -- Strip width in cells when collapsed to compact scrollbar mode.
+  compact_width = { kitty = 2, braille = 2, blocks = 1 },
   -- Draw the code's silhouette (syntax coloured) in the kitty and braille
   -- tiers. Off: hunk marks fill the strip as solid blocks.
   code_shape = true,
+  -- Keep the strip background see-through on transparent colorschemes.
+  -- nil: detect from Normal.bg; true/false forces transparent or opaque.
+  transparent = nil,
+  -- Default global keymaps (false or "" disables a mapping).
+  -- <Plug>(PurrviewCompact) is always defined.
+  keymaps = {
+    compact = "gzm",
+  },
   -- Source lines per row at least (nil: auto per tier).
   min_reduction = nil,
   viewport = true,
@@ -60,9 +73,10 @@ M.defaults = {
   },
 
   integrations = {
-    -- diffbandit.nvim diff tabs: diff panes get a minimap showing the
-    -- session's hunks instead of git's. false: leave diffbandit tabs alone.
-    diffbandit = { enabled = true },
+    -- diffbandit.nvim diff tabs: diff panes automatically get a purrview
+    -- minimap showing the session's hunks, replacing diffbandit's built-in
+    -- overview scrollbar. false: leave diffbandit tabs alone.
+    diffbandit = { enabled = true, min_window_width = 20 },
   },
 
   -- Kitty graphics transport (ported from diffbandit.nvim).
@@ -89,6 +103,15 @@ local function validate(cfg)
     return RENDERERS[v] == true
   end, "auto|kitty|braille|blocks")
   vim.validate("width", cfg.width, "table")
+  vim.validate("compact", cfg.compact, "boolean", true)
+  vim.validate("compact_width", cfg.compact_width, "table", true)
+  vim.validate("transparent", cfg.transparent, "boolean", true)
+  vim.validate("keymaps", cfg.keymaps, "table", true)
+  if type(cfg.keymaps) == "table" then
+    vim.validate("keymaps.compact", cfg.keymaps.compact, function(v)
+      return v == nil or v == false or type(v) == "string"
+    end, "string|false|nil")
+  end
   vim.validate("emphasis", cfg.emphasis, "table")
   vim.validate("git", cfg.git, "table")
   vim.validate("git.source", cfg.git.source, function(v)
@@ -97,6 +120,12 @@ local function validate(cfg)
   vim.validate("editor", cfg.editor, "table")
   vim.validate("kitty", cfg.kitty, "table")
   vim.validate("integrations.diffbandit.enabled", ((cfg.integrations or {}).diffbandit or {}).enabled, "boolean", true)
+  vim.validate(
+    "integrations.diffbandit.min_window_width",
+    ((cfg.integrations or {}).diffbandit or {}).min_window_width,
+    "number",
+    true
+  )
   local diag = cfg.diagnostics
   if type(diag) ~= "table" then
     cfg.diagnostics = { enabled = diag ~= false, min_severity = "warn" }
@@ -114,6 +143,7 @@ local function validate(cfg)
   end
   for _, tier in ipairs({ "kitty", "braille", "blocks" }) do
     number("width." .. tier, cfg.width[tier], true)
+    number("compact_width." .. tier, (cfg.compact_width or {})[tier], true)
   end
   local e = cfg.emphasis
   for _, k in ipairs({ "hunk_tint", "diag_tint", "code_alpha", "search_alpha", "min_contrast" }) do
@@ -153,8 +183,12 @@ function M.set(cfg)
   current = cfg
 end
 
---- Strip width in cells for a tier.
-function M.width(cfg, tier)
+--- Strip width in cells for a tier (wide or compact scrollbar).
+function M.width(cfg, tier, compact)
+  if compact then
+    local w = (cfg.compact_width or {})[tier]
+    return math.max(1, tonumber(w) or M.defaults.compact_width[tier] or 1)
+  end
   local w = (cfg.width or {})[tier]
   return math.max(1, tonumber(w) or M.defaults.width[tier] or 2)
 end

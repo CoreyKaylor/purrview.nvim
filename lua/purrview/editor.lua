@@ -100,8 +100,10 @@ function M.open(win)
   end
   local opts = editor_opts()
   local source
+  local min_window_width = opts.min_window_width
   if kind == "session" then
     source = require("purrview.sources.diffbandit").session_side(session, side, cfg().diagnostics)
+    min_window_width = diffbandit.min_window_width(cfg())
   else
     source = sources.buffer(vim.api.nvim_win_get_buf(win), cfg())
   end
@@ -110,7 +112,7 @@ function M.open(win)
     target = function()
       return win
     end,
-    placement = placement.float({ min_window_width = opts.min_window_width, zindex = opts.zindex }),
+    placement = placement.float({ min_window_width = min_window_width, zindex = opts.zindex }),
     source = source,
     on_target_closed = function()
       M.close(win)
@@ -173,6 +175,49 @@ local function on_buf_win_enter(win)
     mm:render()
     return
   end
+  if diffbandit.enabled(cfg()) then
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditSessionOpen",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          local session = diffbandit.session_for_tab(tab)
+          if session then
+            diffbandit.attach_session(session)
+          end
+        end)
+      end,
+    })
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditFileChanged",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          local session = diffbandit.session_for_tab(tab)
+          if session then
+            diffbandit.refresh_session(session, { reset_code = true, open = true, immediate = true })
+          end
+        end)
+      end,
+    })
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditSessionClose",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          diffbandit.close_session(tab)
+        end)
+      end,
+    })
+    if diffbandit.loaded() then
+      vim.schedule(function()
+        diffbandit.attach_all()
+      end)
+    end
+  end
   if editor_opts().auto and editor_opts().enabled ~= false then
     M.open(win)
   end
@@ -202,6 +247,49 @@ function M.setup()
       end)
     end,
   })
+  if diffbandit.enabled(cfg()) then
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditSessionOpen",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          local session = diffbandit.session_for_tab(tab)
+          if session then
+            diffbandit.attach_session(session)
+          end
+        end)
+      end,
+    })
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditFileChanged",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          local session = diffbandit.session_for_tab(tab)
+          if session then
+            diffbandit.refresh_session(session, { reset_code = true, open = true, immediate = true })
+          end
+        end)
+      end,
+    })
+    vim.api.nvim_create_autocmd("User", {
+      group = group,
+      pattern = "DiffBanditSessionClose",
+      callback = function(ev)
+        local tab = type(ev.data) == "table" and ev.data.tabpage or nil
+        vim.schedule(function()
+          diffbandit.close_session(tab)
+        end)
+      end,
+    })
+    if diffbandit.loaded() then
+      vim.schedule(function()
+        diffbandit.attach_all()
+      end)
+    end
+  end
   if editor_opts().auto and editor_opts().enabled ~= false then
     vim.schedule(function()
       for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do

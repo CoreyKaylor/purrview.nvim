@@ -130,6 +130,15 @@ function M.transmit(host, st, bytes, width, height, layout)
       quiet = 1,
     })
   end
+  -- Re-sending an image id with a new cell grid (c/r) does not resize its
+  -- existing virtual placement in every terminal: Ghostty keeps the old grid
+  -- and stretches the new image over it (resizes, winbars, compact toggles).
+  -- Delete the old image and placement first whenever the grid changes.
+  local grid = layout.cols .. "x" .. layout.rows
+  if st.placed_grid and st.placed_grid ~= grid then
+    table.insert(chunks, 1, protocol.delete(st.id))
+  end
+  st.placed_grid = grid
   st.transmits = st.transmits + 1
   local ok = detect.send(chunks)
   detect.note_transmit()
@@ -142,6 +151,7 @@ function M.destroy_state(st)
     return
   end
   st.destroyed = true
+  st.placed_grid = nil
   detect.send(protocol.delete(st.id))
   detect.unregister_id(st.id)
   live_ids[st.id] = nil

@@ -16,7 +16,9 @@ local by_win = {}
 local mapped_bufs = {}
 local group
 local last_left_press = 0
+local last_right_press = 0
 local LEFT_MOUSE
+local RIGHT_MOUSE
 local button_down = false
 local after_release = {}
 local install_observer
@@ -41,8 +43,9 @@ local function mouse_row(win)
   return pos.screenrow - top
 end
 
---- Entering minimap window `win`; `by_mouse` = a left click caused it.
-function M.on_enter(win, by_mouse, row)
+--- Entering minimap window `win`; `by_mouse` = a left click caused it,
+--- `by_right_mouse` = a right click caused it.
+function M.on_enter(win, by_mouse, row, by_right_mouse)
   local mm = by_win[win]
   if not mm or mm.disposed then
     return
@@ -50,6 +53,9 @@ function M.on_enter(win, by_mouse, row)
   if by_mouse then
     mm.dragging = true
     mm:jump_to_row(row or mouse_row(win))
+  elseif by_right_mouse then
+    -- Let the buffer's <RightMouse> mapping toggle compact mode and return focus.
+    return
   else
     vim.schedule(function()
       if not mm.disposed and vim.api.nvim_get_current_win() == win then
@@ -66,6 +72,22 @@ end
 --- Whether the latest left click (within a second) entered window `win`.
 function M.clicked(win)
   return vim.fn.getmousepos().winid == win and (now() - last_left_press) < 1000
+end
+
+--- Whether the latest right click (within a second) entered window `win`.
+function M.right_clicked(win)
+  return vim.fn.getmousepos().winid == win and (now() - last_right_press) < 1000
+end
+
+--- Right-click on a minimap strip: toggle compact scrollbar mode and return
+--- focus to the target window.
+function M.on_right_click(win)
+  local mm = by_win[win]
+  if not mm or mm.disposed then
+    return
+  end
+  require("purrview").compact()
+  mm:focus_target()
 end
 
 local function flush_after_release()
@@ -121,6 +143,7 @@ install_observer = function()
     return vim.keycode and vim.keycode(k) or vim.api.nvim_replace_termcodes(k, true, true, true)
   end
   LEFT_MOUSE = code("<LeftMouse>")
+  RIGHT_MOUSE = code("<RightMouse>")
   local LEFT_DRAG = code("<LeftDrag>")
   local WHEEL = { [code("<ScrollWheelDown>")] = 1, [code("<ScrollWheelUp>")] = -1 }
   -- Observe (never consume) keys: a WinEnter right after a <LeftMouse> is
@@ -132,6 +155,10 @@ install_observer = function()
     if k == LEFT_MOUSE then
       last_left_press = now()
       button_down = true
+      return
+    end
+    if k == RIGHT_MOUSE then
+      last_right_press = now()
       return
     end
     if k == LEFT_DRAG then
@@ -166,7 +193,7 @@ local function install()
       if not by_win[win] then
         return
       end
-      M.on_enter(win, M.clicked(win))
+      M.on_enter(win, M.clicked(win), nil, M.right_clicked(win))
     end,
   })
   vim.api.nvim_create_autocmd("WinScrolled", {
@@ -211,6 +238,10 @@ local function map_buffer(buf)
     mm.dragging = false
     mm:focus_target()
   end)
+  map("<RightMouse>", function(_, win)
+    M.on_right_click(win)
+  end)
+  map("<RightRelease>", function() end)
   -- The wheel is handled by the key observer; keep it from scrolling the
   -- strip while it has focus.
   map("<ScrollWheelDown>", function() end)

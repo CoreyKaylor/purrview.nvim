@@ -20,7 +20,7 @@ local M = {}
 local function ensure_groups(st)
   local p = highlights.palette()
   local groups = {
-    base = { name = st.hl, bg = p.strip },
+    base = { name = st.hl, bg = p.strip_bg },
     viewport = { name = st.hl .. "Viewport", bg = p.viewport },
     cursor = { name = st.hl .. "Cursor", bg = p.cursor },
     selection = { name = st.hl .. "Selection", bg = p.selection },

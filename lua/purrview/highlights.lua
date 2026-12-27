@@ -118,11 +118,13 @@ function M.apply(cfg)
   local ratio = (cfg.emphasis or {}).min_contrast or 3
   local dark = vim.o.background ~= "light"
   local normal = get("Normal")
+  local is_transparent = cfg.transparent == true or (cfg.transparent == nil and normal.bg == nil)
   local bg = normal.bg or (dark and 0x1E1E1E or 0xFAFAFA)
   local fg = normal.fg or (dark and 0xD0D0D0 or 0x303030)
   local strip = M.blend(bg, fg, 0.04)
+  local paint_strip = is_transparent and "NONE" or strip
 
-  local p = { bg = bg, fg = fg, strip = strip }
+  local p = { bg = bg, fg = fg, strip = strip, strip_bg = is_transparent and nil or strip }
   for kind, spec in pairs(HUNKS) do
     p[kind] = M.ensure_contrast(first_color(spec.groups, "fg", spec.fallback), strip, ratio)
   end
@@ -139,7 +141,7 @@ function M.apply(cfg)
   palette = p
 
   local groups = {
-    PurrviewNormal = { fg = fg, bg = strip, ctermbg = "NONE" },
+    PurrviewNormal = { fg = fg, bg = paint_strip, ctermbg = "NONE" },
     PurrviewViewport = { bg = p.viewport, ctermbg = 236 },
     PurrviewCursorRow = { bg = p.cursor, ctermbg = 239 },
     PurrviewSelection = { bg = p.selection, ctermbg = 238 },
@@ -173,7 +175,9 @@ function M.apply(cfg)
   p.viewport = get("PurrviewViewport").bg or p.viewport
   p.cursor = get("PurrviewCursorRow").bg or p.cursor
   p.selection = get("PurrviewSelection").bg or p.selection
-  p.strip = get("PurrviewNormal").bg or p.strip
+  local norm = get("PurrviewNormal")
+  p.strip_bg = norm.bg
+  p.strip = norm.bg or p.strip
   M.generation = (M.generation or 0) + 1
   return p
 end

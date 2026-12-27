@@ -115,16 +115,11 @@ function M.passthrough()
   return inside_tmux() and "tmux" or "none"
 end
 
---- Write graphics commands to the host terminal: one escape sequence (a
---- string) or a list of them, each wrapped for the active transport. Tests
---- inject a capture sink that sees the exact wire bytes.
-function M.send(data)
-  local commands = type(data) == "table" and data or { data }
-  local wire
-  if M.passthrough() == "tmux" then
-    wire = tmux.wrap_all(commands)
-  else
-    wire = table.concat(commands)
+--- Write pre-encoded escape sequences to the host terminal. Tests inject a
+--- capture sink that sees the exact wire bytes.
+function M.send_raw(wire)
+  if not wire or wire == "" then
+    return true
   end
   if sink_override then
     sink_override(wire)
@@ -135,6 +130,19 @@ function M.send(data)
     return false
   end
   return pcall(send, wire)
+end
+
+--- Write graphics commands to the host terminal: one escape sequence (a
+--- string) or a list of them, each wrapped for the active transport.
+function M.send(data)
+  local commands = type(data) == "table" and data or { data }
+  local wire
+  if M.passthrough() == "tmux" then
+    wire = tmux.wrap_all(commands)
+  else
+    wire = table.concat(commands)
+  end
+  return M.send_raw(wire)
 end
 
 local function env()
@@ -206,8 +214,15 @@ function M.temp_path(tag)
   )
 end
 
+local PROBE_TIMED_OUT = "probe timed out"
+
+-- result.keep_listening leaves the TermResponse listener in place after a
+-- timeout. Its later answer settles the probe a second time; any other
+-- verdict reached in the meantime (runtime failure, re-probe) takes
+-- precedence.
 local function finish(result)
-  if state.status ~= "probing" then
+  local awaiting_late_reply = state.status == "cells" and state.reason == PROBE_TIMED_OUT and not state.failed
+  if state.status ~= "probing" and not awaiting_late_reply then
     return
   end
   if state.probe_timer then
@@ -217,7 +232,7 @@ local function finish(result)
     end)
     state.probe_timer = nil
   end
-  if state.probe_group then
+  if state.probe_group and not result.keep_listening then
     pcall(vim.api.nvim_del_augroup_by_id, state.probe_group)
     state.probe_group = nil
   end
@@ -363,7 +378,12 @@ function start_probe(config)
     timeout,
     0,
     vim.schedule_wrap(function()
-      finish({ ok = got.direct, file = got.file, reason = got.direct and nil or "probe timed out" })
+      finish({
+        ok = got.direct,
+        file = got.file,
+        reason = (not got.direct) and PROBE_TIMED_OUT or nil,
+        keep_listening = not got.direct,
+      })
     end)
   )
 
@@ -400,6 +420,10 @@ local function install_response_watch()
   local function reprobe()
     if state.status == "probing" or state.failed then
       return
+    end
+    if state.probe_group then
+      pcall(vim.api.nvim_del_augroup_by_id, state.probe_group)
+      state.probe_group = nil
     end
     state.status = "unknown"
     state.cell = nil
@@ -693,6 +717,10 @@ end
 
 --- Runtime failure: downgrade to cells for the rest of the process.
 function M.fail(reason)
+  if state.probe_group then
+    pcall(vim.api.nvim_del_augroup_by_id, state.probe_group)
+    state.probe_group = nil
+  end
   if state.status == "cells" and state.reason == reason then
     return
   end

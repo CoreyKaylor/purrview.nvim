@@ -28,13 +28,19 @@ Requires Neovim 0.12+.
 2. USAGE                                                       *purrview-usage*
 
                                                                     *:Purrview*
-:Purrview [toggle|open|close|refresh|info]
+:Purrview [toggle|open|close|compact|refresh|info]
         Toggle (default), open or close the minimap of the current window.
-        `refresh` re-derives colours and re-sends images; `info` prints the
-        tier in use, why, and paint/transmit counters.
+        `compact [toggle|on|off]` collapses wide minimaps to a tight scrollbar
+        (or expands them back) globally. `refresh` re-derives colours and
+        re-sends images; `info` prints the tier in use, compact state, why,
+        and paint/transmit counters.
 
-Mouse: click or drag on the strip to jump, scroll the wheel over it to
-scroll the window.
+Keymaps: `gzm` toggles compact scrollbar mode globally (unless `gzm` is
+already mapped or `keymaps.compact = false`). `<Plug>(PurrviewCompact)` is
+always defined.
+
+Mouse: left-click or drag on the strip to jump, right-click to toggle compact
+scrollbar mode, scroll the wheel over it to scroll the window.
 
 `setup()` is optional; call it to change options: >lua
     require("purrview").setup({ editor = { auto = true } })
@@ -61,7 +67,11 @@ Defaults: >lua
     {
       renderer = "auto",            -- "auto" | "kitty" | "braille" | "blocks"
       width = { kitty = 12, braille = 10, blocks = 2 },
+      compact = false,              -- true: start collapsed as a scrollbar
+      compact_width = { kitty = 2, braille = 2, blocks = 1 },
       code_shape = true,
+      transparent = nil,            -- nil: detect from Normal.bg
+      keymaps = { compact = "gzm" }, -- false or "" disables default map
       min_reduction = nil,          -- source lines per row at least
       viewport = true, cursor = true, search = true, selection = true,
       mouse = true,
@@ -84,7 +94,7 @@ Defaults: >lua
                              "quickfix", "help" },
         zindex = 20,
       },
-      integrations = { diffbandit = { enabled = true } },
+      integrations = { diffbandit = { enabled = true, min_window_width = 20 } },
       kitty = {
         cell_px = nil,              -- { w, h } when the terminal misreports
         image_colorspace = "auto",  -- "srgb" | "display-p3"
@@ -108,11 +118,14 @@ Diagnostics come from |vim.diagnostic|, filtered by `min_severity`.
 ==============================================================================
 6. DIFFBANDIT.NVIM                                        *purrview-diffbandit*
 
-Diff panes of a diffbandit session get a minimap showing the session's own
-hunks (instead of git's). Disable with: >lua
+When both plugins are installed, purrview automatically attaches to 2-way
+diffbandit diff panes (even when `editor.auto = false`) and replaces
+diffbandit's built-in overview sidecar windows, tracking session opens, file
+switches, active hunk changes and closes. Disable with: >lua
     require("purrview").setup({ integrations = { diffbandit = { enabled = false } } })
 <
-Other diffbandit tabs (commit and merge panels) are left alone.
+Other diffbandit tabs (commit panels, 3-way merge and folder diffs) are left
+alone.
 
 ==============================================================================
 7. HIGHLIGHTS                                             *purrview-highlights*
@@ -133,8 +146,10 @@ Derived from the colorscheme on |ColorScheme|; override with
 8. API                                                           *purrview-api*
 
 require("purrview").open(win) / close(win) / toggle(win) / refresh()
-require("purrview").info(win)     snapshot of a minimap (or all of them)
-require("purrview").attach(spec)  a minimap with your own placement and
-                                  source; see lua/purrview/minimap.lua.
+require("purrview").compact(enabled?)  toggle or set compact scrollbar mode
+require("purrview").is_compact()       whether compact mode is active
+require("purrview").info(win)          snapshot of a minimap (or all of them)
+require("purrview").attach(spec)       a minimap with your own placement and
+                                       source; see lua/purrview/minimap.lua.
 
  vim:tw=78:ts=8:ft=help:norl:

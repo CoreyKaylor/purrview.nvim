@@ -253,4 +253,72 @@ T["diffbandit"]["attach() with a managed placement"] = function()
   eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.T.side_buf, 0, 1, false)[1]:sub(1, 3)"), "█")
 end
 
+T["diffbandit"]["lifecycle events auto-attach, refresh, and close both panes"] = function()
+  child.lua([[
+    local left_win = vim.api.nvim_get_current_win()
+    local left_buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(left_buf, 0, -1, false, { 'a', 'b', 'c', 'd' })
+    vim.cmd('vsplit')
+    local right_win = vim.api.nvim_get_current_win()
+    local right_buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_win_set_buf(right_win, right_buf)
+    vim.api.nvim_buf_set_lines(right_buf, 0, -1, false, { 'a', 'B', 'c', 'd' })
+    local mark_line = 2
+    local session = {
+      kind = 'diff',
+      tabpage = vim.api.nvim_get_current_tabpage(),
+      left_buf = left_buf,
+      left_win = left_win,
+      right_buf = right_buf,
+      right_win = right_win,
+      overview_marks = function(_, side)
+        return { { line = mark_line, kind = side == 'left' and 'delete' or 'add', current = true } }
+      end,
+    }
+    _G.T.set_mark_line = function(n) mark_line = n end
+    _G.T.session = session
+    package.loaded['diffbandit.state'] = {
+      sessions = { [session.tabpage] = session },
+      panels = {},
+    }
+    -- editor.auto is false by default; diffbandit panes must still attach.
+    require('purrview').setup({ renderer = 'blocks', editor = { auto = false } })
+    vim.api.nvim_exec_autocmds('User', { pattern = 'DiffBanditSessionOpen', data = { tabpage = session.tabpage } })
+  ]])
+  H.wait_for(child, "#require('purrview.editor').list() == 2")
+  eq(child.lua_get("#require('purrview.editor').list()"), 2)
+  eq(child.lua_get("require('purrview.integrations.diffbandit').replaces_overview()"), true)
+  -- File switch refreshes both panes.
+  child.lua([[
+    _G.T.set_mark_line(4)
+    vim.api.nvim_exec_autocmds('User', { pattern = 'DiffBanditFileChanged', data = { tabpage = _G.T.session.tabpage } })
+  ]])
+  H.wait_for(
+    child,
+    "require('purrview.editor').get(_G.T.session.left_win):state().marks[1].line == 4"
+  )
+  eq(child.lua_get("require('purrview.editor').get(_G.T.session.left_win):state().marks[1].line"), 4)
+  -- Session close tears down both minimaps.
+  child.lua([[
+    vim.api.nvim_exec_autocmds('User', { pattern = 'DiffBanditSessionClose', data = { tabpage = _G.T.session.tabpage } })
+  ]])
+  H.wait_for(child, "#require('purrview.editor').list() == 0")
+  eq(child.lua_get("#require('purrview.editor').list()"), 0)
+end
+
+T["diffbandit"]["skips folder and merge sessions"] = function()
+  child.lua(FAKE)
+  child.lua([[
+    local st = require('diffbandit.state')
+    local tab = vim.api.nvim_get_current_tabpage()
+    st.sessions[tab].kind = 'folder'
+    require('purrview').setup({ renderer = 'blocks' })
+  ]])
+  eq(child.lua_get("require('purrview').open(0) == nil"), true)
+  child.lua([[
+    require('diffbandit.state').sessions[vim.api.nvim_get_current_tabpage()].kind = 'merge'
+  ]])
+  eq(child.lua_get("require('purrview').open(0) == nil"), true)
+end
+
 return T

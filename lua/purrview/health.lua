@@ -48,24 +48,29 @@ function M.check()
   )
 
   local list = require("purrview").info() or {}
+  health.info("mode: " .. (require("purrview").is_compact() and "compact scrollbar" or "wide minimap"))
   if #list == 0 then
     health.info("no minimaps open")
   end
   for _, i in ipairs(list) do
     health.info(
       string.format(
-        "minimap %d: %s (%s), %d paints, %d transmits",
+        "minimap %d: %s (%s), %s, %d paints, %d transmits",
         i.id,
         i.tier,
         tostring(i.reason),
+        i.compact and "compact" or "wide",
         i.paints,
         i.transmits
       )
     )
   end
-  if require("purrview.integrations.diffbandit").loaded() then
-    local on = ((config.integrations or {}).diffbandit or {}).enabled ~= false
-    health.info("diffbandit.nvim loaded: diff panes " .. (on and "get a minimap" or "are skipped"))
+  local db = require("purrview.integrations.diffbandit")
+  if db.loaded() then
+    local on = db.replaces_overview(config)
+    health.info(
+      "diffbandit.nvim loaded: " .. (on and "purrview replaces overview scrollbars" or "diff tabs are skipped")
+    )
   end
 end
 

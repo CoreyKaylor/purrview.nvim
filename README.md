@@ -59,8 +59,14 @@ strip is lightened (dark themes) or darkened (light themes) until it reaches
 `emphasis.min_contrast`.
 
 The strip floats over the window's rightmost text columns: 12 cells wide for
-kitty, 10 for braille, 2 for blocks (`width` option). Windows narrower than
-60 columns get no strip (`editor.min_window_width`).
+kitty, 10 for braille, 2 for blocks (`width` option). Press `gzm` (or
+right-click the strip, or run `:Purrview compact`) to collapse it to a tight
+scrollbar (2 cells for kitty/braille, 1 for blocks, without the code shape)
+and press again to expand. Windows narrower than 60 columns get no strip
+(`editor.min_window_width`; 20 columns for diffbandit panes).
+
+On transparent colorschemes (`Normal` without a background), the strip keeps
+its base background see-through (`transparent` option).
 
 ## Requirements
 
@@ -79,8 +85,11 @@ kitty, 10 for braille, 2 for blocks (`width` option). Windows narrower than
 ## Usage
 
 - `:Purrview` toggles the minimap on the current window. `:Purrview open`,
-  `close` and `refresh` do what they say. `:Purrview info` prints the tier in
-  use and paint counters.
+  `close`, `compact [on|off|toggle]` and `refresh` do what they say.
+  `:Purrview info` prints the tier in use, compact state and paint counters.
+- Press `gzm` (configurable via `keymaps.compact`, or map
+  `<Plug>(PurrviewCompact)`) or right-click the strip to collapse the wide
+  minimap to a tight scrollbar and expand it back.
 - Click or drag on the strip to jump there; scroll the mouse wheel over it to
   scroll the window.
 - `editor = { auto = true }` opens a minimap on every eligible window.
@@ -88,6 +97,8 @@ kitty, 10 for braille, 2 for blocks (`width` option). Windows narrower than
 ```lua
 require("purrview").setup({
   editor = { auto = true },                -- a minimap on every eligible window
+  compact = false,                         -- true: start as a tight scrollbar
+  keymaps = { compact = "gzm" },           -- false: disable default keymap
   git = { source = "auto" },               -- gitsigns → mini.diff → builtin index diff
   diagnostics = { min_severity = "warn" }, -- "error" | "warn" | "info" | "hint"
   emphasis = { code_alpha = 0.5 },         -- lower: dimmer code, marks pop more
@@ -103,11 +114,14 @@ Every option, with defaults, is in [`:help purrview-config`](doc/purrview.txt).
   purrview shows its hunks and repaints on its updates. Without them, purrview
   diffs the buffer against the git index itself, in the background.
   `git.source` picks one explicitly, or `false` turns hunks off.
-- **diffbandit.nvim:** diff panes get a minimap of the diff session's own
-  hunks. Set `integrations.diffbandit.enabled = false` to leave diff tabs
-  alone. Plugins that manage their own windows can place a strip themselves
-  with `require("purrview").attach{ target, placement, source }` and
-  `placement.managed(...)`.
+- **diffbandit.nvim:** when both plugins are installed, purrview automatically
+  replaces diffbandit's built-in overview scrollbar on 2-way diff panes (even
+  with `editor.auto = false`) and tracks session opens, file switches, active
+  hunk jumps and closes. Set `integrations.diffbandit.enabled = false` (or
+  `ui.overview.purrview = false` in diffbandit) to keep diffbandit's own
+  overview instead. Plugins that manage their own windows can place a strip
+  themselves with `require("purrview").attach{ target, placement, source }`
+  and `placement.managed(...)`.
 
 ## Development
 

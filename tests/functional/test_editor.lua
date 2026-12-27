@@ -146,4 +146,65 @@ T["mouse"]["wheel over the strip scrolls the target"] = function()
   eq(child.lua_get("vim.fn.line('w0')"), 4)
 end
 
+T["mouse"]["right-click on the strip toggles compact mode and returns focus"] = function()
+  setup({ renderer = "braille" })
+  open()
+  child.lua([[
+    _G.T.target = vim.api.nvim_get_current_win()
+    local mm = require('purrview.editor').get(_G.T.target)
+    require('purrview.mouse').on_right_click(mm.win)
+  ]])
+  eq(child.lua_get("require('purrview').is_compact()"), true)
+  eq(child.lua_get("require('purrview').info(0).width"), 2)
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.T.target"), true)
+end
+
+T["compact"] = MiniTest.new_set()
+
+T["compact"]["toggles wide minimap to tight scrollbar across tiers"] = function()
+  setup({ renderer = "braille" })
+  open()
+  eq(child.lua_get("require('purrview').info(0).width"), 10)
+  eq(child.lua_get("require('purrview.editor').get(vim.api.nvim_get_current_win()):state().geometry.code"), true)
+  child.cmd("Purrview compact")
+  eq(child.lua_get("require('purrview').is_compact()"), true)
+  eq(child.lua_get("require('purrview').info(0).width"), 2)
+  eq(child.lua_get("require('purrview.editor').get(vim.api.nvim_get_current_win()):state().geometry.code"), false)
+  eq(
+    child.lua_get("vim.api.nvim_win_get_width(require('purrview.editor').get(vim.api.nvim_get_current_win()).win)"),
+    2
+  )
+  child.cmd("Purrview compact off")
+  eq(child.lua_get("require('purrview').is_compact()"), false)
+  eq(child.lua_get("require('purrview').info(0).width"), 10)
+end
+
+T["compact"]["gzm keymap toggles globally and respects keymaps.compact = false"] = function()
+  setup({ renderer = "blocks" })
+  open()
+  eq(child.lua_get("require('purrview').info(0).width"), 2)
+  child.type_keys("gzm")
+  eq(child.lua_get("require('purrview').is_compact()"), true)
+  eq(child.lua_get("require('purrview').info(0).width"), 1)
+  child.lua("require('purrview').setup({ renderer = 'blocks', keymaps = { compact = false } })")
+  eq(child.lua_get("vim.fn.maparg('gzm', 'n')"), "")
+end
+
+T["strip disables spellcheck and smooth-scroll chrome flags"] = function()
+  child.o.spell = true
+  setup({ renderer = "blocks" })
+  open()
+  local opts = child.lua_get([[(function()
+    local mm = require('purrview.editor').get(vim.api.nvim_get_current_win())
+    return {
+      spell = vim.wo[mm.win].spell,
+      list = vim.wo[mm.win].list,
+      foldenable = vim.wo[mm.win].foldenable,
+      snacks = vim.b[mm.buf].snacks_scroll,
+      mini = vim.b[mm.buf].minianimate_disable,
+    }
+  end)()]])
+  eq(opts, { spell = false, list = false, foldenable = false, snacks = false, mini = true })
+end
+
 return T

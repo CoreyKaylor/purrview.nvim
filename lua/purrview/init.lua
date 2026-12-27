@@ -4,10 +4,32 @@
 local M = {}
 
 local configured = false
+local bound_compact_lhs = nil
 
 local function ensure()
   if not configured then
     M.setup()
+  end
+end
+
+local function apply_keymaps(cfg, opts)
+  local prev = bound_compact_lhs or vim.g._purrview_default_compact_lhs
+  if prev and prev ~= "" then
+    pcall(vim.keymap.del, "n", prev)
+  end
+  bound_compact_lhs = nil
+  vim.g._purrview_default_compact_lhs = nil
+  local lhs = (cfg.keymaps or {}).compact
+  if type(lhs) == "string" and lhs ~= "" then
+    local explicit = type(opts) == "table" and type(opts.keymaps) == "table" and opts.keymaps.compact ~= nil
+    if explicit or vim.fn.maparg(lhs, "n") == "" then
+      vim.keymap.set("n", lhs, "<Plug>(PurrviewCompact)", {
+        remap = true,
+        silent = true,
+        desc = "Purrview: toggle compact scrollbar",
+      })
+      bound_compact_lhs = lhs
+    end
   end
 end
 
@@ -19,12 +41,30 @@ function M.setup(opts)
   -- Repaints after a theme change come from kitty/init.lua (every host,
   -- including attach()ed ones), once per minimap.
   require("purrview.highlights").setup()
+  require("purrview.minimap").set_global_compact(cfg.compact == true)
+  apply_keymaps(cfg, opts)
   local editor = require("purrview.editor")
   editor._reset()
   if cfg.editor.enabled ~= false then
     editor.setup()
   end
   return cfg
+end
+
+--- Internal bootstrap hook called from plugin/purrview.lua when a diffbandit
+--- session opens before setup() has been called.
+function M._on_diffbandit_open(tab)
+  if configured then
+    return
+  end
+  ensure()
+  local diffbandit = require("purrview.integrations.diffbandit")
+  if diffbandit.replaces_overview() then
+    local session = diffbandit.session_for_tab(tab)
+    if session then
+      diffbandit.attach_session(session)
+    end
+  end
 end
 
 function M.open(win)
@@ -40,6 +80,20 @@ end
 function M.toggle(win)
   ensure()
   return require("purrview.editor").toggle(win)
+end
+
+--- Toggle or set compact (tight scrollbar) mode globally across all minimaps.
+--- Pass true/false to set explicitly, or nil to toggle. Returns the new state.
+function M.compact(enabled)
+  ensure()
+  local Minimap = require("purrview.minimap")
+  local next_state = enabled == nil and (not Minimap.is_global_compact()) or (enabled == true)
+  return Minimap.set_global_compact(next_state)
+end
+
+--- Whether compact (tight scrollbar) mode is currently active.
+function M.is_compact()
+  return require("purrview.minimap").is_global_compact()
 end
 
 --- Repaint every minimap, re-sending images.

@@ -97,6 +97,18 @@ T["kitty"]["highlights keep the image id as fg on every row"] = function()
   eq(ok, true)
 end
 
+T["kitty"]["changing grid size deletes old placement before re-transmitting"] = function()
+  setup({ renderer = "kitty" })
+  child.lua("require('purrview').open(0)")
+  local id = info().image_id
+  eq(count_sent("a=d,d=I,i=" .. id), 0)
+  child.lua("require('purrview').compact(true)")
+  eq(info().width, 2)
+  eq(info().compact, true)
+  eq(info().transmits, 2)
+  eq(count_sent("a=d,d=I,i=" .. id), 1)
+end
+
 T["auto"] = MiniTest.new_set()
 
 T["auto"]["starts on braille and flips to kitty when the probe answers"] = function()
@@ -123,6 +135,21 @@ T["auto"]["no graphics reply before DA1 stays on braille"] = function()
   local i = info()
   eq(i.tier, "braille")
   eq(i.detect[1], "cells")
+end
+
+T["auto"]["a late graphics OK after probe timeout still flips to kitty"] = function()
+  child.lua(TTY_ENV)
+  setup({ kitty = { probe_timeout_ms = 20 } })
+  child.lua("require('purrview').open(0)")
+  H.wait_for(child, "require('purrview.kitty.detect').status() == 'cells'")
+  eq(info().tier, "braille")
+  eq(info().detect[2], "probe timed out")
+  local qid = child.lua_get("require('purrview.kitty.detect').QUERY_ID")
+  term_response("\27_Gi=" .. qid .. ";OK\27\\")
+  term_response("\27[?62;22c")
+  H.wait_for(child, "require('purrview').info(0).transmits >= 1")
+  eq(info().tier, "kitty")
+  eq(info().transmits, 1)
 end
 
 T["auto"]["a rejected image drops back to braille"] = function()

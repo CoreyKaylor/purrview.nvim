@@ -6,6 +6,8 @@
 --   editor-relative (like the connector canvas) and re-placed whenever the
 --   layout changes. It never disturbs the window layout; it covers the last
 --   `width` text columns, and hides when the window is too narrow.
+local smooth_scroll = require("purrview.util.smooth_scroll")
+
 local M = {}
 
 local function valid_win(win)
@@ -37,6 +39,7 @@ local function scratch_buf()
   vim.bo[buf].swapfile = false
   vim.bo[buf].undolevels = -1
   vim.bo[buf].filetype = "purrview"
+  smooth_scroll.disable_chrome(buf)
   return buf
 end
 
@@ -123,6 +126,9 @@ function M.float(opts)
     }, ",")
     vim.wo[win].wrap = false
     vim.wo[win].cursorline = false
+    vim.wo[win].spell = false
+    vim.wo[win].list = false
+    vim.wo[win].foldenable = false
     vim.wo[win].winblend = 0
     vim.wo[win].fillchars = "eob: "
     vim.wo[win].scrolloff = 0

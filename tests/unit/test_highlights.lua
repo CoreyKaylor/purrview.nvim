@@ -25,4 +25,16 @@ T["config.highlights overrides feed the palette"] = function()
   eq(p.change, 0x123456)
 end
 
+T["transparent colorschemes leave PurrviewNormal bg unset"] = function()
+  vim.api.nvim_set_hl(0, "Normal", { fg = 0xD0D0D0 })
+  local p = hl.apply({ emphasis = {}, highlights = {} })
+  eq(p.strip_bg, nil)
+  eq(type(p.strip), "number")
+  eq(vim.api.nvim_get_hl(0, { name = "PurrviewNormal", link = false }).bg, nil)
+
+  local opaque = hl.apply({ transparent = false, emphasis = {}, highlights = {} })
+  eq(type(opaque.strip_bg), "number")
+  eq(vim.api.nvim_get_hl(0, { name = "PurrviewNormal", link = false }).bg, opaque.strip_bg)
+end
+
 return T
