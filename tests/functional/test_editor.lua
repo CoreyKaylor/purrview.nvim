@@ -170,10 +170,7 @@ T["compact"]["toggles wide minimap to tight scrollbar across tiers"] = function(
   eq(child.lua_get("require('purrview').is_compact()"), true)
   eq(child.lua_get("require('purrview').info(0).width"), 2)
   eq(child.lua_get("require('purrview.editor').get(vim.api.nvim_get_current_win()):state().geometry.code"), false)
-  eq(
-    child.lua_get("vim.api.nvim_win_get_width(require('purrview.editor').get(vim.api.nvim_get_current_win()).win)"),
-    2
-  )
+  eq(child.lua_get("vim.api.nvim_win_get_width(require('purrview.editor').get(vim.api.nvim_get_current_win()).win)"), 2)
   child.cmd("Purrview compact off")
   eq(child.lua_get("require('purrview').is_compact()"), false)
   eq(child.lua_get("require('purrview').info(0).width"), 10)

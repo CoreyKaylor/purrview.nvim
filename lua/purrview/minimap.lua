@@ -12,6 +12,7 @@ local blocks = require("purrview.render.blocks")
 local cells = require("purrview.render.cells")
 local config_mod = require("purrview.config")
 local detect = require("purrview.kitty.detect")
+local display = require("purrview.model.display")
 local highlights = require("purrview.highlights")
 local image = require("purrview.kitty.image")
 local kitty = require("purrview.kitty")
@@ -70,6 +71,8 @@ function Minimap.new(spec)
     ns = NS,
     code_generation = 0,
     cell_memo = {},
+    display_cache = {},
+    display_proj = {},
     paints = 0,
   }, Minimap)
   live_minimaps[mm] = true
@@ -279,6 +282,21 @@ local function code_layer(self, lines, columns, encode)
   return built
 end
 
+-- Memoize display-row projections per (raw_table, dmap.key) so cursor moves
+-- and scrolls reuse the exact same table identity.
+local function project_cached(self, slot, dmap, raw, fn)
+  if not dmap.active then
+    return raw
+  end
+  local entry = self.display_proj[slot]
+  if entry and entry.key == dmap.key and entry.raw == raw then
+    return entry.out
+  end
+  local out = fn(dmap, raw)
+  self.display_proj[slot] = { key = dmap.key, raw = raw, out = out }
+  return out
+end
+
 --- Everything one paint needs, or nil when the target is gone.
 function Minimap:state(tier)
   local win = self:target_win()
@@ -294,24 +312,33 @@ function Minimap:state(tier)
   local wants_search = self.config.search ~= false and projection.active_search() ~= nil
   local need_lines = code_shape_on(self, tier) or wants_search
   local lines = need_lines and (self.source.lines(self) or {}) or {}
-  local line_count = need_lines and #lines or self.source.line_count(self)
-  local g = geometry(self, tier, cols, height, line_count)
+  local raw_line_count = need_lines and #lines or self.source.line_count(self)
+  local dmap = display.for_window(win, raw_line_count, self.display_cache)
+  self.last_display_rows = dmap.total_rows
+  local display_count = dmap.total_rows
+  local g = geometry(self, tier, cols, height, display_count)
+  local raw_marks = self.source.marks(self) or {}
+  local raw_diags = self.source.diagnostics and self.source.diagnostics(self) or {}
+  local raw_search = search_lines(self, lines)
+  local raw_selection = self.config.selection ~= false and selection(win) or nil
   local s = {
     win = win,
     tier = tier,
     geometry = g,
+    display = dmap,
     cols = cols,
     rows = height,
     lines = lines,
-    marks = self.source.marks(self) or {},
-    diagnostics = self.source.diagnostics and self.source.diagnostics(self) or {},
-    line_count = line_count,
+    marks = project_cached(self, "marks", dmap, raw_marks, display.project_marks),
+    diagnostics = project_cached(self, "diags", dmap, raw_diags, display.project_diagnostics),
+    line_count = display_count,
+    raw_line_count = raw_line_count,
     map_lines = g.map_lines,
     height = height,
-    cursor_line = vim.api.nvim_win_get_cursor(win)[1],
-    viewport = { first = vim.fn.line("w0", win), last = vim.fn.line("w$", win) },
-    selection = self.config.selection ~= false and selection(win) or nil,
-    search_lines = search_lines(self, lines),
+    cursor_line = dmap.cursor_row(),
+    viewport = dmap.viewport(height),
+    selection = display.project_selection(dmap, raw_selection),
+    search_lines = project_cached(self, "search", dmap, raw_search, display.project_search),
   }
   s.overlays = projection.row_overlays(s, {
     viewport = self.config.viewport,
@@ -344,10 +371,28 @@ local function diag_key(diags)
   return table.concat(parts, ",")
 end
 
+local function projected_code(self, s, encode)
+  if not s.geometry.code then
+    return nil
+  end
+  local code = code_layer(self, s.lines, s.geometry.code_columns, encode)
+  if not (code and s.display and s.display.active) then
+    return code
+  end
+  local key = (code.key or "") .. "|d:" .. s.display.key
+  local cached = self.display_proj.code
+  if cached and cached.key == key then
+    return cached.out
+  end
+  local out = display.project_code(s.display, code)
+  self.display_proj.code = { key = key, out = out }
+  return out
+end
+
 local function paint_braille(self, s)
   local p = highlights.palette()
   local alpha = math.min(1, ((self.config.emphasis or {}).code_alpha or 0.55) + 0.25)
-  local code = s.geometry.code and code_layer(self, s.lines, s.geometry.code_columns) or nil
+  local code = projected_code(self, s)
   local key = table.concat({
     "braille",
     s.cols,
@@ -410,7 +455,7 @@ end
 
 local function paint_kitty(self, s)
   local encode = image.encoder(self.config)
-  local code = s.geometry.code and code_layer(self, s.lines, s.geometry.code_columns, encode) or nil
+  local code = projected_code(self, s, encode)
   return kitty_paint.paint(self, {
     buf = s.buf,
     ns = self.ns,
@@ -493,21 +538,44 @@ end
 function Minimap:reset_code()
   self.code_cache = nil
   self.cell_memo = {}
+  self.display_cache = {}
+  self.display_proj = {}
+end
+
+--- Check whether the target window's display-row count changed (e.g. a fold
+--- toggled with za/zo/zc without firing WinScrolled or CursorMoved).
+function Minimap.check_display_heights()
+  for mm in pairs(live_minimaps) do
+    if not mm.disposed then
+      local win = mm:target_win()
+      if win and vim.wo[win].foldenable then
+        local ok, h = pcall(vim.api.nvim_win_text_height, win, {})
+        if ok and h and h.all ~= mm.last_display_rows then
+          mm:request_render()
+        end
+      end
+    end
+  end
 end
 
 -- --- interaction -------------------------------------------------------------
 
---- Centre the target on the line under strip row `row` (1-based).
+--- Centre the target on the line (and wrapped sub-row) under strip row `row` (1-based).
 function Minimap:jump_to_row(row)
   local s = self:state()
   if not s then
     return
   end
-  local line = projection.line_for_row(row, s.line_count, s.map_lines, s.height)
+  local drow = projection.line_for_row(row, s.line_count, s.map_lines, s.height)
+  local line, sub_row = s.display.location_for_display_row(drow)
   smooth_scroll.guard_win(s.win, function()
     pcall(vim.api.nvim_win_set_cursor, s.win, { line, 0 })
     pcall(vim.api.nvim_win_call, s.win, function()
-      vim.cmd("normal! zvzz")
+      vim.cmd("normal! zv")
+      if sub_row > 0 and vim.wo[s.win].wrap then
+        vim.cmd("normal! " .. sub_row .. "gj")
+      end
+      vim.cmd("normal! zz")
     end)
   end)
   self:render()
@@ -576,7 +644,20 @@ function Minimap:install_autocmds()
   })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
-    pattern = { "hlsearch", "termguicolors" },
+    pattern = {
+      "hlsearch",
+      "termguicolors",
+      "wrap",
+      "linebreak",
+      "breakindent",
+      "foldenable",
+      "foldlevel",
+      "foldmethod",
+      "smoothscroll",
+      "number",
+      "relativenumber",
+      "signcolumn",
+    },
     callback = guarded(function()
       vim.schedule(function()
         self:render()
@@ -605,12 +686,34 @@ function Minimap:install_autocmds()
     end),
   })
   if self.placement.follows_layout then
-    -- A float must follow its target when the layout moves.
+    -- A float must follow its target when splits resize OR move (<C-w>x/H/L/r).
+    local function area_key(win)
+      local a = win and placement.text_area(win)
+      return a and table.concat({ a.row, a.col, a.width, a.height }, ":") or nil
+    end
+    self.last_area_key = area_key(self:target_win())
     vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
       group = group,
       callback = guarded(function()
         vim.schedule(function()
+          self.last_area_key = area_key(self:target_win())
           self:render()
+        end)
+      end),
+    })
+    vim.api.nvim_create_autocmd({ "WinEnter", "WinClosed" }, {
+      group = group,
+      callback = guarded(function()
+        vim.schedule(function()
+          if self.disposed then
+            return
+          end
+          local win = self:target_win()
+          local k = area_key(win)
+          if k and k ~= self.last_area_key then
+            self.last_area_key = k
+            self:render()
+          end
         end)
       end),
     })

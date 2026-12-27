@@ -58,12 +58,17 @@ groups and `Diagnostic*`). Any colour that would be hard to see against the
 strip is lightened (dark themes) or darkened (light themes) until it reaches
 `emphasis.min_contrast`.
 
-The strip floats over the window's rightmost text columns: 12 cells wide for
-kitty, 10 for braille, 2 for blocks (`width` option). Press `gzm` (or
-right-click the strip, or run `:Purrview compact`) to collapse it to a tight
-scrollbar (2 cells for kitty/braille, 1 for blocks, without the code shape)
-and press again to expand. Windows narrower than 60 columns get no strip
-(`editor.min_window_width`; 20 columns for diffbandit panes).
+The strip floats over the window's rightmost text columns (without creating a
+split or appearing in window navigation): 12 cells wide for kitty, 10 for
+braille, 2 for blocks (`width` option). Press `gzm` (or right-click the strip,
+or run `:Purrview compact`) to collapse it to a tight scrollbar (2 cells for
+kitty/braille, 1 for blocks, without the code shape) and press again to expand.
+Windows narrower than 60 columns get no strip (`editor.min_window_width`; 20
+columns for diffbandit panes).
+
+The viewport, cursor, marks and click jumps project in display-row space, so
+wrapped lines (including cursor motion across wrapped rows and
+`'smoothscroll'`), closed folds, and extmark virtual lines stay aligned.
 
 On transparent colorschemes (`Normal` without a background), the strip keeps
 its base background see-through (`transparent` option).

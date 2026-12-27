@@ -134,6 +134,8 @@ end
 
 local observer_installed = false
 
+local fold_check_scheduled = false
+
 install_observer = function()
   if observer_installed then
     return
@@ -176,6 +178,21 @@ install_observer = function()
           M.on_wheel(win, dir)
         end)
       end
+      return
+    end
+    -- Fold commands (za/zo/zc/zR/zM) change display height without firing
+    -- WinScrolled or CursorMoved; coalesce one lightweight check in normal mode.
+    if typed ~= nil and typed ~= "" and not fold_check_scheduled then
+      fold_check_scheduled = true
+      vim.schedule(function()
+        fold_check_scheduled = false
+        if vim.api.nvim_get_mode().mode == "n" then
+          local ok, Minimap = pcall(require, "purrview.minimap")
+          if ok and Minimap.check_display_heights then
+            Minimap.check_display_heights()
+          end
+        end
+      end)
     end
   end, vim.api.nvim_create_namespace("PurrviewMouse"))
 end
@@ -220,7 +237,7 @@ local function map_buffer(buf)
     return by_win[vim.api.nvim_get_current_win()]
   end
   local function map(lhs, fn)
-    vim.keymap.set({ "n", "x" }, lhs, function()
+    vim.keymap.set({ "n", "x", "i" }, lhs, function()
       local mm = current()
       if mm and not mm.disposed then
         fn(mm, vim.api.nvim_get_current_win())

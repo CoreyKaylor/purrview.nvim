@@ -293,10 +293,7 @@ T["diffbandit"]["lifecycle events auto-attach, refresh, and close both panes"] =
     _G.T.set_mark_line(4)
     vim.api.nvim_exec_autocmds('User', { pattern = 'DiffBanditFileChanged', data = { tabpage = _G.T.session.tabpage } })
   ]])
-  H.wait_for(
-    child,
-    "require('purrview.editor').get(_G.T.session.left_win):state().marks[1].line == 4"
-  )
+  H.wait_for(child, "require('purrview.editor').get(_G.T.session.left_win):state().marks[1].line == 4")
   eq(child.lua_get("require('purrview.editor').get(_G.T.session.left_win):state().marks[1].line"), 4)
   -- Session close tears down both minimaps.
   child.lua([[
